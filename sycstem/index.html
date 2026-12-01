@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SYCSTEM</title>
+<!-- BETA PAGE 1.1.1 (2026-11-30): the welcome tape opens right after a new sign-up, on black (no cover frame). History: GUALOHAWES-SITE-TOOLS/BETA-PAGE-CHANGELOG.md -->
 <meta name="description" content="private beta soon. by invitation.">
 <meta name="theme-color" content="#ebebea">
 <meta property="og:type" content="website">
@@ -80,6 +81,18 @@
   .after .ig.sent { display: none; }
   body.in form, body.in .note, body.closed form, body.closed .note { display: none; }
   body.in .after { display: flex; animation: appear 1.2s var(--ease) forwards; }
+  /* the welcome tape (2026-11-27): right after a new sign-up it opens over the page, plays once, and closes itself */
+  .welcome { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: #000; opacity: 0; transition: opacity .6s ease; }
+  .welcome.open { display: flex; }
+  .welcome.show { opacity: 1; }
+  .welcome .tape { position: relative; width: min(100vw, calc(100dvh * 4 / 3)); aspect-ratio: 4 / 3; background: #000; }
+  .welcome video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .welcome .play { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; display: none; }
+  .welcome .play svg { position: absolute; left: 50%; top: 47%; width: 17%; transform: translate(-50%, -50%); }
+  .welcome.wait .play { display: block; }
+  .welcome .shut { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 16px; width: 44px; height: 44px; border: 0; background: transparent; color: #8a8a8f; font: 300 26px/44px -apple-system, system-ui, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .welcome .shut:focus-visible, .welcome .play:focus-visible { outline: 1px solid #E22C1A; outline-offset: -6px; }
+  @media (prefers-reduced-motion: reduce) { .welcome { transition: none; } }
 
   .fine { position: fixed; z-index: 2; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom, 0)); text-align: center;
     font-size: 11px; letter-spacing: .04em; color: #8e8e93; opacity: 0; animation: appear 1.6s var(--ease) 3.4s forwards; }
@@ -129,6 +142,13 @@
   </div>
 </main>
 <p class="fine">Technology by Gualo Hawes</p>
+<div class="welcome" id="welcome" role="dialog" aria-modal="true" aria-label="Welcome" hidden>
+  <div class="tape">
+    <video id="wv" playsinline preload="none"></video>
+    <button class="play" id="wplay" type="button" aria-label="Play the tape"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="93" fill="none" stroke="#111" stroke-width="5"/><path d="M71 60v80l69-40z" fill="#E22C1A"/></svg></button>
+  </div>
+  <button class="shut" id="wshut" type="button" aria-label="Close">&times;</button>
+</div>
 
 <script>
 (function () {
@@ -210,13 +230,38 @@
     var v = $('email').value.trim(), note = $('note');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { note.textContent = 'That email doesn’t look right.'; note.className = 'note bad'; $('email').focus(); return; }
     $('go').disabled = true; note.className = 'note'; note.textContent = '';
+    welcomePrime();
     post({ email: v, source: source, website: $('website').value }).then(function (j) {
       email = v; $('n').textContent = placeText(j.n);
       if (j.already) { $('t').textContent = 'You’re already on the list.'; $('ig').classList.add('sent'); }
       try { localStorage.setItem('syc_beta', JSON.stringify({ email: v, n: j.n || 0 })); } catch (x) {}
       document.body.classList.add('in');
+      if (!j.already) welcomeOpen();
     }).catch(function (err) { note.textContent = String(err.message || err).slice(0, 80); note.className = 'note bad'; $('go').disabled = false; });
   });
+  // ---- the welcome tape. The tap on the arrow is the only moment a phone lets a video with sound be started later,
+  // so the video is woken (silent, then stopped) inside that tap; it opens only when the server has said yes.
+  var W = $('welcome'), wv = $('wv'), wPrimed = false;
+  function welcomePrime() {
+    if (wPrimed) return; wPrimed = true;
+    try { wv.src = 'welcome.mp4'; wv.muted = true; var p = wv.play(); if (p && p.then) p.then(function () { if (!W.classList.contains('open')) { wv.pause(); wv.currentTime = 0; } }).catch(function () {}); } catch (e) {}
+  }
+  function welcomeOpen() {
+    W.hidden = false; W.classList.add('open'); requestAnimationFrame(function () { W.classList.add('show'); });
+    try { wv.currentTime = 0; } catch (e) {}
+    wv.muted = false;
+    var p; try { p = wv.play(); } catch (e) {}
+    if (p && p.then) p.catch(function () { W.classList.add('wait'); }); else if (wv.paused) W.classList.add('wait');   // where sound is refused, the play mark waits for one tap
+    try { document.activeElement && document.activeElement.blur(); } catch (e) {}      // the keyboard goes down on a phone; no focus ring is drawn on the close mark
+  }
+  function welcomeShut() {
+    W.classList.remove('show'); try { wv.pause(); } catch (e) {}
+    setTimeout(function () { W.classList.remove('open', 'wait'); W.hidden = true; }, 620);
+  }
+  $('wplay').addEventListener('click', function () { W.classList.remove('wait'); wv.muted = false; wv.play(); });
+  $('wshut').addEventListener('click', welcomeShut);
+  wv.addEventListener('ended', welcomeShut);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && W.classList.contains('open')) welcomeShut(); });
   function saveHandle() {
     var h = $('handle').value.trim(); if (!h) return;
     $('save').disabled = true;
